@@ -9,6 +9,8 @@ import unittest
 from unittest import mock
 
 from llm.providers import ClaudeProvider
+from llm.providers import _anthropic_system_content
+from llm.providers import _ANTHROPIC_CACHE_BREAKPOINT_MARKERS
 from llm.providers import FreeModelProvider
 from llm.providers import GeminiProvider
 from llm.providers import OpenAICompatibleProvider
@@ -1043,6 +1045,52 @@ class TestAodLLMProviders(unittest.TestCase):
         self.assertIn('GeneratedActivity', source)
         self.assertEqual(16384, payload['max_tokens'])
         self.assertEqual(1.0, payload['temperature'])
+
+    def test_anthropic_cache_uses_earliest_marker(self):
+        first_marker, second_marker = (
+            _ANTHROPIC_CACHE_BREAKPOINT_MARKERS
+        )
+
+        prompt = (
+            'Stable instructions\n'
+            + second_marker
+            + ' compact\n'
+            + first_marker
+            + ' optional direction'
+        )
+
+        blocks = _anthropic_system_content(prompt)
+
+        self.assertEqual(2, len(blocks))
+        self.assertEqual(
+            'Stable instructions\n',
+            blocks[0]['text'])
+        self.assertEqual(
+            {'type': 'ephemeral'},
+            blocks[0]['cache_control'])
+        self.assertNotIn('cache_control', blocks[1])
+        self.assertTrue(
+            blocks[1]['text'].startswith(second_marker))
+        self.assertEqual(
+            prompt,
+            ''.join(block['text'] for block in blocks))
+
+    def test_anthropic_cache_returns_prompt_when_marker_is_at_start(self):
+        first_marker, second_marker = (
+            _ANTHROPIC_CACHE_BREAKPOINT_MARKERS
+        )
+        prompt = first_marker + ' optional direction ' + second_marker
+
+        result = _anthropic_system_content(prompt)
+
+        self.assertEqual(prompt, result)
+
+    def test_anthropic_cache_returns_prompt_without_known_marker(self):
+        prompt = 'General instructions without a cache marker.'
+
+        result = _anthropic_system_content(prompt)
+
+        self.assertEqual(prompt, result)
 
     def test_claude_plan_marks_real_stable_prefix_for_caching(self):
         provider = create_provider(

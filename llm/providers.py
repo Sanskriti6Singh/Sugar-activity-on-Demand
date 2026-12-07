@@ -119,22 +119,33 @@ def _chat_user_content(user_prompt, image_data=None, mime_type=''):
 
 def _anthropic_system_content(system_prompt):
     """Add a cache breakpoint without changing the prompt text or order."""
-    for marker in _ANTHROPIC_CACHE_BREAKPOINT_MARKERS:
-        marker_index = system_prompt.find(marker)
-        if marker_index > 0:
-            return [
-                {
-                    'type': 'text',
-                    'text': system_prompt[:marker_index],
-                    'cache_control': {'type': 'ephemeral'},
-                },
-                {
-                    'type': 'text',
-                    'text': system_prompt[marker_index:],
-                },
-            ]
-    return system_prompt
+    marker_positions = [
+        system_prompt.find(marker)
+        for marker in _ANTHROPIC_CACHE_BREAKPOINT_MARKERS
+    ]
+    marker_positions = [
+        position for position in marker_positions if position >= 0
+    ]
 
+    if not marker_positions:
+        return system_prompt
+
+    marker_index = min(marker_positions)
+
+    if marker_index == 0:
+        return system_prompt
+
+    return [
+        {
+            'type': 'text',
+            'text': system_prompt[:marker_index],
+            'cache_control': {'type': 'ephemeral'},
+        },
+        {
+            'type': 'text',
+            'text': system_prompt[marker_index:],
+        },
+    ]
 
 def _urlopen_with_retry(request, timeout, label):
     """urlopen with short exponential backoff on transient failures.
